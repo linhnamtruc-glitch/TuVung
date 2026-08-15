@@ -10253,6 +10253,17 @@ document.getElementById("iosSyncBtn")?.addEventListener("click", () => {
 document.getElementById("fileInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
   if(!file) return;
+  // DEBUG: kiểm tra file & thư viện trước khi đọc
+  console.log("[DEBUG] file chọn:", file.name, "size:", file.size, "type:", file.type);
+  console.log("[DEBUG] typeof XLSX =", typeof XLSX);
+  if(typeof XLSX === "undefined"){
+    alert("LỖI: thư viện XLSX chưa tải được (vendor/xlsx.full.min.js). Kiểm tra lại đường dẫn file trên GitHub, tên thư mục/file phải viết đúng hoa/thường.");
+    return;
+  }
+  if(!file.size){
+    alert("LỖI: file bạn chọn có dung lượng 0 byte (rỗng). Nếu file lấy từ OneDrive trên iPhone, có thể file chưa tải xuống máy thật sự — mở app OneDrive, tải file về máy trước rồi chọn lại.");
+    return;
+  }
   const reader = new FileReader();
   reader.onload = (ev) => {
     try{
@@ -10263,8 +10274,13 @@ document.getElementById("fileInput").addEventListener("change", (e) => {
       loadRows(rows, true);
       try{ showToast?.(`Đã nạp ${rows.length} từ.`); }catch{}
     }catch(err){
-      alert("Không đọc được file.");
+      console.error("[DEBUG] Lỗi đọc file:", err);
+      alert("Không đọc được file.\n\nChi tiết lỗi: " + (err && err.message ? err.message : String(err)));
     }
+  };
+  reader.onerror = () => {
+    console.error("[DEBUG] FileReader lỗi:", reader.error);
+    alert("Không đọc được file.\n\nFileReader lỗi: " + (reader.error?.message || reader.error || "không rõ"));
   };
   reader.readAsArrayBuffer(file);
 });
