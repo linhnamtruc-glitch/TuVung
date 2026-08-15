@@ -7277,7 +7277,10 @@ async function tryLoadDifficultFromOneDrive(opts){
     const wb = XLSX.read(data, {type: "array"});
     const sheet = wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(sheet, {defval: ""});
+    console.log("[DEBUG khó] số dòng đọc được từ Tu-vung-kho.xlsx:", rows.length);
+    if(rows[0]) console.log("[DEBUG khó] tên cột dòng đầu:", Object.keys(rows[0]));
     let marked = 0;
+    let noWordCol = 0;
     for(const row of rows){
       const keys = Object.keys(row);
       const map = {};
@@ -7290,8 +7293,13 @@ async function tryLoadDifficultFromOneDrive(opts){
         }
         return "";
       };
-      const word = (find(["cot1","tuvung","word"]) || "").toString().trim();
-      if(!word) continue;
+      let word = find(["cot1","tuvung","word"]);
+      if(!word){
+        const firstKey = keys.find(k => !normalizeKey(k).includes("stt"));
+        word = firstKey ? row[firstKey] : "";
+      }
+      word = (word || "").toString().trim();
+      if(!word){ noWordCol++; continue; }
       const pos = (find(["tuloai","pos"]) || "").toString().trim();
       const key = wordEntryKey({word, pos});
       if(key){ setDifficult(key, true); marked++; }
@@ -7299,14 +7307,17 @@ async function tryLoadDifficultFromOneDrive(opts){
     rebuildDeckFor("difficult");
     render();
     saveProgress();
-    if(!silent){ try{ showToast?.(`Đã đồng bộ ${marked} từ khó từ OneDrive.`); }catch{} }
-    return true;
-  }catch(err){
+    console.log("[DEBUG khó] đã đánh dấu:", marked, "| dòng không đọc được cột từ:", noWordCol);
     if(!silent){
-      try{ showToast?.("Không đồng bộ được Từ khó — kiểm tra link chia sẻ.", 4500); }catch{}
+      alert(`Đồng bộ Từ khó xong.\nSố dòng đọc từ file: ${rows.length}\nSố từ đánh dấu khó: ${marked}\nDòng không nhận ra cột "Từ": ${noWordCol}`);
     }
+    return { ok: true, rowsCount: rows.length, marked, noWordCol };
+  }catch(err){
     console.warn("Đồng bộ Từ khó lỗi:", err);
-    return false;
+    if(!silent){
+      alert("Không đồng bộ được Từ khó.\nLỗi: " + (err && err.message ? err.message : String(err)));
+    }
+    return { ok: false, error: err };
   }
 }
 
