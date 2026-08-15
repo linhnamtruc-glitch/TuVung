@@ -5817,6 +5817,7 @@ if ("serviceWorker" in navigator) {
 }
 
 const LOCAL_EXCEL_FILENAME = "tuvung.xlsx"; 
+const LOCAL_DIFFICULT_EXCEL_FILENAME = "tu-vung-kho.xlsx"; // đặt file này cùng thư mục với index.html trong repo GitHub
 
 let words = [];
 let known = new Set();
@@ -7313,10 +7314,66 @@ async function tryLoadDifficultFromOneDrive(opts){
     }
     return { ok: true, rowsCount: rows.length, marked, noWordCol };
   }catch(err){
-    console.warn("Đồng bộ Từ khó lỗi:", err);
+    console.warn("Đồng bộ Từ khó (OneDrive) lỗi:", err);
+    // OneDrive lỗi (vd HTTP 401 do link chia sẻ/API OneDrive không ổn định) → thử file dự phòng
+    // trong chính repo GitHub (đặt cùng thư mục với index.html, tên: tu-vung-kho.xlsx).
+    const local = await tryLoadDifficultFromLocal({ silent });
+    if(local && local.ok) return local;
     if(!silent){
-      alert("Không đồng bộ được Từ khó.\nLỗi: " + (err && err.message ? err.message : String(err)));
+      alert("Không đồng bộ được Từ khó.\nLỗi OneDrive: " + (err && err.message ? err.message : String(err)));
     }
+    return { ok: false, error: err };
+  }
+}
+
+/* Dự phòng: đọc tu-vung-kho.xlsx nằm cùng thư mục với index.html (trên GitHub Pages).
+   Cách dùng: mỗi lần xuất file Tu-vung-kho.xlsx từ máy tính, copy/đổi tên file đó thành
+   "tu-vung-kho.xlsx" bỏ vào thư mục repo (ngang hàng index.html) rồi git add/commit/push.
+   iPhone sẽ tự lấy được bản mới ngay khi GitHub Pages build xong (thường vài chục giây),
+   không phụ thuộc vào link chia sẻ OneDrive hay bị lỗi 401 nữa. */
+async function tryLoadDifficultFromLocal(opts){
+  const silent = !!(opts && opts.silent);
+  try{
+    const fileUrl = LOCAL_DIFFICULT_EXCEL_FILENAME + "?_t=" + Date.now();
+    const response = await fetch(fileUrl, { cache: "no-store" });
+    if(!response.ok) throw new Error("HTTP " + response.status);
+    const arrayBuffer = await response.arrayBuffer();
+    const data = new Uint8Array(arrayBuffer);
+    const wb = XLSX.read(data, {type: "array"});
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, {defval: ""});
+    let marked = 0;
+    let noWordCol = 0;
+    for(const row of rows){
+      const keys = Object.keys(row);
+      const map = {};
+      keys.forEach(k => map[normalizeKey(k)] = k);
+      const find = (candidates) => {
+        for(const c of candidates){
+          for(const nk in map){
+            if(nk.includes(c)) return row[map[nk]];
+          }
+        }
+        return "";
+      };
+      let word = find(["cot1","tuvung","word"]);
+      if(!word){
+        const firstKey = keys.find(k => !normalizeKey(k).includes("stt"));
+        word = firstKey ? row[firstKey] : "";
+      }
+      word = (word || "").toString().trim();
+      if(!word){ noWordCol++; continue; }
+      const pos = (find(["tuloai","pos"]) || "").toString().trim();
+      const key = wordEntryKey({word, pos});
+      if(key){ setDifficult(key, true); marked++; }
+    }
+    rebuildDeckFor("difficult");
+    render();
+    saveProgress();
+    if(!silent){ try{ showToast?.(`Đã đồng bộ Từ khó từ GitHub (${marked} từ).`); }catch{} }
+    return { ok: true, rowsCount: rows.length, marked, noWordCol, source: "local" };
+  }catch(err){
+    console.warn("Đồng bộ Từ khó (local/GitHub) lỗi:", err);
     return { ok: false, error: err };
   }
 }
