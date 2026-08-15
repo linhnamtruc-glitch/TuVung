@@ -7256,8 +7256,63 @@ async function tryLoadFromOneDrive(opts){
   }
 }
 
+/* ===== Đồng bộ "Từ khó" (bản iPhone) =====
+   Đọc file Tu-vung-kho.xlsx trên OneDrive (do bản máy tính xuất ra) và đánh dấu
+   lại các từ tương ứng là "khó" trong danh sách từ vựng đang có trên máy này.
+   LƯU Ý: đây chỉ là chiều ĐỌC (kéo dữ liệu về) — không ghi ngược lên OneDrive.
+   Nếu đánh dấu/gỡ khó ngay trên iPhone, thay đổi đó chỉ nằm trên máy iPhone,
+   không tự đẩy lên OneDrive (muốn ghi thật sự cần đăng nhập Microsoft, không
+   chỉ dùng link chia sẻ). */
+const ONEDRIVE_DIFFICULT_DIRECT_URL =
+  "https://api.onedrive.com/v1.0/shares/u!aHR0cHM6Ly8xZHJ2Lm1zL3gvYy8zYTRkMDgwNzhhNTY3M2ZiL0lRQWl5OXc3dF9QRlRJZ2RwSXlRZzM4dUFXd3lXekZSY1AyVjlUd0hQQUJ0cHdBP2U9d1ZFWm9j/root/content";
+
+async function tryLoadDifficultFromOneDrive(opts){
+  const silent = !!(opts && opts.silent);
+  try{
+    const url = ONEDRIVE_DIFFICULT_DIRECT_URL + (ONEDRIVE_DIFFICULT_DIRECT_URL.includes("?") ? "&" : "?") + "_t=" + Date.now();
+    const response = await fetch(url, { cache: "no-store" });
+    if(!response.ok) throw new Error("HTTP " + response.status);
+    const arrayBuffer = await response.arrayBuffer();
+    const data = new Uint8Array(arrayBuffer);
+    const wb = XLSX.read(data, {type: "array"});
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, {defval: ""});
+    let marked = 0;
+    for(const row of rows){
+      const keys = Object.keys(row);
+      const map = {};
+      keys.forEach(k => map[normalizeKey(k)] = k);
+      const find = (candidates) => {
+        for(const c of candidates){
+          for(const nk in map){
+            if(nk.includes(c)) return row[map[nk]];
+          }
+        }
+        return "";
+      };
+      const word = (find(["cot1","tuvung","word"]) || "").toString().trim();
+      if(!word) continue;
+      const pos = (find(["tuloai","pos"]) || "").toString().trim();
+      const key = wordEntryKey({word, pos});
+      if(key){ setDifficult(key, true); marked++; }
+    }
+    rebuildDeckFor("difficult");
+    render();
+    saveProgress();
+    if(!silent){ try{ showToast?.(`Đã đồng bộ ${marked} từ khó từ OneDrive.`); }catch{} }
+    return true;
+  }catch(err){
+    if(!silent){
+      try{ showToast?.("Không đồng bộ được Từ khó — kiểm tra link chia sẻ.", 4500); }catch{}
+    }
+    console.warn("Đồng bộ Từ khó lỗi:", err);
+    return false;
+  }
+}
+
 async function autoLoadFromLocal() {
   const gotOneDrive = await tryLoadFromOneDrive({ silent: true });
+  try{ tryLoadDifficultFromOneDrive({ silent: true }); }catch{}
   if(gotOneDrive) return;
   try {
     const fileUrl = LOCAL_EXCEL_FILENAME + "?_t=" + Date.now();
@@ -10246,8 +10301,9 @@ updateStickyOffsets();
 document.getElementById("iosImportBtn")?.addEventListener("click", () => {
   document.getElementById("fileInput")?.click();
 });
-document.getElementById("iosSyncBtn")?.addEventListener("click", () => {
-  tryLoadFromOneDrive({ silent: false });
+document.getElementById("iosSyncBtn")?.addEventListener("click", async () => {
+  await tryLoadFromOneDrive({ silent: false });
+  await tryLoadDifficultFromOneDrive({ silent: false });
 });
 
 document.getElementById("fileInput").addEventListener("change", (e) => {
